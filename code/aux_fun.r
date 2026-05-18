@@ -22,10 +22,15 @@ generate_hist_curr_data <- function(n, n0, p, beta, beta0, sigma, sigma0) {
   return(combined_data)
 }
 
-generate_rep_sce <- function(n, n0, p, beta, sigma, n_rep, delta) {
+generate_rep_sce <- function(n, n0, p, beta, sigma, n_rep, delta, varying_beta = TRUE) {
   K <- length(n0)
-  beta0 <- matrix(rep(beta, K), nrow = p) %*% diag(delta)
-  sigma0 <- sigma * delta
+  if (varying_beta) {
+    beta0 <- matrix(rep(beta, K), nrow = p) %*% diag(delta)
+    sigma0 <- rep(sigma, K)
+  } else {
+    beta0 <- matrix(rep(beta, K), nrow = p)
+    sigma0 <- sigma * delta
+  }
   data0 <- generate_hist_curr_data(n, n0, p, beta, beta0, sigma, sigma0)
   X <- as.matrix(data0[data0$data_id == "current",] %>% dplyr::select(starts_with("X")))
   data_list <- lapply(1:n_rep, function(i) {

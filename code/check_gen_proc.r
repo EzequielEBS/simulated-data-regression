@@ -1,4 +1,6 @@
 library(ggplot2)
+library(patchwork)
+library(tidyverse)
 
 n <- 100
 n0 <- c(100, 100, 100)
@@ -33,132 +35,277 @@ gen_y_sigma <- function(c) {
     )
   })
   y <- data.frame(
-    y = X %*% beta + rnorm(n, mean = 0, sd = c[K] * sigma),
+    y = X %*% beta + rnorm(n, mean = 0, sd = sigma),
     data = "y"
   )
   return(do.call(rbind, c(y0, list(y))))
 }
 
-dkl_sigma <- function(c) {
-  (c-1)^2 * sum(beta^2) / 2
+dkl_beta <- function(c, s = sigma) {
+  (c-1)^2 * sum(beta^2) / (2 * s^2)
 }
 
-curve(dkl_sigma, from = 0.5e-1, to = 4, xlab = expression(c[sigma]), ylab = "D_KL")
+curve(dkl_beta, from = 0.5e-1, to = 10, xlab = expression(c[beta]), ylab = "D_KL")
 
-dkl_beta <- function(c) {
+dkl_sigma <- function(c) {
   -log(c) + c^2/2 - 1/2
 }
 
-curve(dkl_beta, from = 0.5, to = 1.5, xlab = expression(c[beta]), ylab = "D_KL")
+curve(dkl_sigma, from = 1, to = 10, xlab = expression(c[sigma]), ylab = "D_KL")
 
+
+eps_cong <- c(1, 0.5, 0)
+eps_sm_cong <- c(1.5,1,0.5)
+eps_incong <- c(2, 1.5, 1)
+
+
+#------------------------------------------------------------------------------------
+# varying beta, fixed sigma
+#------------------------------------------------------------------------------------
 
 # congruent scenario: c = 1, so y0 and y have the same distribution
-eps_cong <- c(2, 1, 0)
+
 c_cong <- sapply(eps_cong, function(eps) optimize(function(c) abs(dkl_beta(c) - eps), lower = 1e-10, upper = 10)$minimum)
 data_cong <- gen_y_beta(c_cong) 
-hat_beta0_cong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_cong$y[data_cong$data == paste0("y0_", k)])
-hat_beta_cong <- solve(t(X) %*% X) %*% t(X) %*% data_cong$y[data_cong$data == "y"]
-delta_cong <- sapply(1:length(n0), function(k) sqrt(sum((hat_beta0_cong[,k] - hat_beta_cong)^2)))
+delta_cong <- lapply(1:100, function(i) {
+  data_cong <- gen_y_beta(c_cong)
+  hat_beta0_cong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_cong$y[data_cong$data == paste0("y0_", k)])
+  hat_beta_cong <- solve(t(X) %*% X) %*% t(X) %*% data_cong$y[data_cong$data == "y"]
+  sapply(1:length(n0), function(k) sqrt(sum((hat_beta0_cong[,k] - hat_beta_cong)^2)))
+}
+) %>% do.call(rbind, .) %>% colMeans()
 
-ggplot(data_cong, aes(x = y, fill = data)) +
+plot_cong <- ggplot(data_cong, aes(x = y, fill = data)) +
   geom_density(alpha = 0.5) +
   theme_minimal() +
   labs(
-        title = parse(text = 
-          paste0(
-            "c[beta]==\"(", paste(round(c_cong, 2), collapse = ", "), ")\"~','~",
-            "epsilon==\"(", paste(eps_cong, collapse = ", "), ")\""
-          )),
+        title = bquote(
+          atop(
+            "No discrepancy",
+            paste(
+              c[beta] == .(paste0("(", paste(round(c_cong, 2), collapse = ", "), ")")),
+              ", ",
+              epsilon == .(paste0("(", paste(eps_cong, collapse = ", "), ")"))
+            )
+          )
+        ),
         subtitle = parse(text = 
           paste0(
-            "delta==\"(", paste(round(delta_cong, 2), collapse = ", "), ")\""
+            "hat(delta)==\"(", paste(round(delta_cong, 2), collapse = ", "), ")\""
           )),
         x = "", 
         y = "", 
         fill = "Data") +
-  scale_fill_manual(values = viridis::viridis(length(n0) + 1))
+  scale_fill_manual(values = viridis::viridis(length(n0) + 1),
+                    breaks = c(paste0("y0_", 1:length(n0)), "y"),
+                    labels = c(paste0("y0_", 1:length(n0)), "y"))
 
-eps_sm_cong <- c(3,2,1)
+
 c_sm_cong <- sapply(eps_sm_cong, function(eps) optimize(function(c) abs(dkl_beta(c) - eps), lower = 1e-10, upper = 10)$minimum)
 data_sm_cong <- gen_y_beta(c_sm_cong)
-hat_beta0_sm_cong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_sm_cong$y[data_sm_cong$data == paste0("y0_", k)])
-hat_beta_sm_cong <- solve(t(X) %*% X) %*% t(X) %*% data_sm_cong$y[data_sm_cong$data == "y"]
-ggplot(data_sm_cong, aes(x = y, fill = data)) +
+delta_sm_cong <- lapply(1:100, function(i) {
+  data_sm_cong <- gen_y_beta(c_sm_cong)
+  hat_beta0_sm_cong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_sm_cong$y[data_sm_cong$data == paste0("y0_", k)])
+  hat_beta_sm_cong <- solve(t(X) %*% X) %*% t(X) %*% data_sm_cong$y[data_sm_cong$data == "y"]
+  sapply(1:length(n0), function(k) sqrt(sum((hat_beta0_sm_cong[,k] - hat_beta_sm_cong)^2)))
+}
+) %>% do.call(rbind, .) %>% colMeans()
+
+plot_sm_cong <- ggplot(data_sm_cong, aes(x = y, fill = data)) +
   geom_density(alpha = 0.5) +
   theme_minimal() +
   labs(
-  title = parse(text = 
-    paste0(
-      "c[beta]==\"(", paste(round(c_sm_cong, 2), collapse = ", "), ")\"~','~",
-      "epsilon==\"(", paste(eps_sm_cong, collapse = ", "), ")\""
-    )),
+  title = bquote(
+    atop(
+      "Small discrepancy",
+      paste(
+        c[beta] == .(paste0("(", paste(round(c_sm_cong, 2), collapse = ", "), ")")),
+        ", ",
+        epsilon == .(paste0("(", paste(eps_sm_cong, collapse = ", "), ")"))
+      )
+    )
+  ),
   subtitle = parse(text = 
     paste0(
-      "delta==\"(", paste(round(sqrt(colSums((hat_beta0_sm_cong - matrix(hat_beta_sm_cong, nrow = p, ncol = length(n0)))^2)), 2), collapse = ", "), ")\""
+      "hat(delta)==\"(", paste(round(delta_sm_cong, 2), collapse = ", "), ")\""
     )),
   x = "",
   y = "",
-  fill = "Group"
+  fill = "Data"
 ) +
-  scale_fill_manual(values = viridis::viridis(length(n0) + 1))
+  scale_fill_manual(values = viridis::viridis(length(n0) + 1),
+                    breaks = c(paste0("y0_", 1:length(n0)), "y"),
+                    labels = c(paste0("y0_", 1:length(n0)), "y"))
 
-eps_incong <- c(4, 3, 2)
+
 c_incong <- sapply(eps_incong, function(eps) optimize(function(c) abs(dkl_beta(c) - eps), lower = 1e-10, upper = 10)$minimum)
 data_incong <- gen_y_beta(c_incong)
-hat_beta0_incong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_incong$y[data_incong$data == paste0("y0_", k)])
-hat_beta_incong <- solve(t(X) %*% X) %*% t(X) %*% data_incong$y[data_incong$data == "y"]
-ggplot(data_incong, aes(x = y, fill = data)) +
+delta_incong <- lapply(1:100, function(i) {
+  data_incong <- gen_y_beta(c_incong)
+  hat_beta0_incong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_incong$y[data_incong$data == paste0("y0_", k)])
+  hat_beta_incong <- solve(t(X) %*% X) %*% t(X) %*% data_incong$y[data_incong$data == "y"]
+  sapply(1:length(n0), function(k) sqrt(sum((hat_beta0_incong[,k] - hat_beta_incong)^2)))
+}
+) %>% do.call(rbind, .) %>% colMeans()
+
+plot_incong <- ggplot(data_incong, aes(x = y, fill = data)) +
   geom_density(alpha = 0.5) +
   theme_minimal() +
   labs(
-    title = parse(text = 
-      paste0(
-        "c[beta]==\"(", paste(round(c_incong, 2), collapse = ", "), ")\"~','~",
-        "epsilon==\"(", paste(eps_incong, collapse = ", "), ")\""
-      )),
+    title = bquote(
+      atop(
+        "Large discrepancy",
+        paste(
+          c[beta] == .(paste0("(", paste(round(c_incong, 2), collapse = ", "), ")")),
+          ", ",
+          epsilon == .(paste0("(", paste(eps_incong, collapse = ", "), ")"))
+        )
+      )
+    ),
     subtitle = parse(text = 
       paste0(
-        "delta==\"(", paste(round(sqrt(colSums((hat_beta0_incong - matrix(hat_beta_incong, nrow = p, ncol = length(n0)))^2)), 2), collapse = ", "), ")\""
+        "delta==\"(", paste(round(delta_incong, 2), collapse = ", "), ")\""
       )),
     x = "",
     y = "",
-    fill = "Group"
+    fill = "Data"
   ) +
-  scale_fill_manual(values = viridis::viridis(length(n0) + 1))
+  scale_fill_manual(values = viridis::viridis(length(n0) + 1),
+                    breaks = c(paste0("y0_", 1:length(n0)), "y"),
+                    labels = c(paste0("y0_", 1:length(n0)), "y"))
 
-print(sqrt(sum((hat_beta0_sm_cong - hat_beta_sm_cong)^2)))  # should be larger than congruent
+plot_var_beta <- plot_cong + plot_sm_cong + plot_incong + plot_layout(guides = "collect") & 
+  theme(legend.position = "bottom")
 
-ggplot(data.frame(x = c(y0, y), group = rep(c("y0", "y"), c(n0, n))), aes(x = x, fill = group)) +
+ggsave(plot_var_beta, filename = "plots/var_beta_check.png", width = 12, height = 4)
+
+#------------------------------------------------------------------------------------
+# varying sigma, fixed beta
+#------------------------------------------------------------------------------------
+
+# congruent scenario: c = 1, so y0 and y have the same distribution
+c_cong <- sapply(eps_cong, function(eps) optimize(function(c) abs(dkl_sigma(c) - eps), lower = 1, upper = 10)$minimum)
+data_cong <- gen_y_sigma(c_cong)
+delta_cong <- lapply(1:100, function(i) {
+  data_cong <- gen_y_sigma(c_cong)
+  hat_beta0_cong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_cong$y[data_cong$data == paste0("y0_", k)])
+  hat_beta_cong <- solve(t(X) %*% X) %*% t(X) %*% data_cong$y[data_cong$data == "y"]
+  hat_s02_cong <- 
+    sapply(1:length(n0), function(k) 
+      sum((data_cong$y[data_cong$data == paste0("y0_", k)] - X0[[k]] %*% hat_beta0_cong[,k])^2) / n0[k])
+  hat_s2_cong <- sum((data_cong$y[data_cong$data == "y"] - X %*% hat_beta_cong)^2) / n
+  sapply(1:length(n0), function(k) abs(hat_s02_cong[k] - hat_s2_cong))
+}) %>% do.call(rbind, .) %>% colMeans()
+
+
+plot_cong <- ggplot(data_cong, aes(x = y, fill = data)) +
   geom_density(alpha = 0.5) +
   theme_minimal() +
-  labs(title = "Density of y0 and y", x = "Value", fill = "Group")
-
-# # helper: safely find a bracketing interval then run uniroot
-# find_root_safe <- function(f, lower = 1e-10, upper = 10, ngrid = 1000) {
-#   f_low <- f(lower); f_high <- f(upper)
-#   if (is.na(f_low) || is.na(f_high)) stop("f evaluated to NA at an endpoint")
-#   if (f_low * f_high <= 0) {
-#     return(uniroot(f, lower = lower, upper = upper)$root)
-#   }
-#   # scan log-spaced grid to locate sign change
-#   xs <- exp(seq(log(lower), log(upper), length.out = ngrid))
-#   ys <- vapply(xs, f, numeric(1))
-#   br <- which(ys[-1] * ys[-length(ys)] <= 0)
-#   if (length(br) == 0) stop("No sign change found in [lower, upper]; no root there")
-#   # use the first bracket found
-#   i <- br[1]
-#   uniroot(f, lower = xs[i], upper = xs[i + 1])$root
-# }
-
-# # run safely (returns numeric root or errors with a clear message)
-# root0 <- optimize(dkl_beta, lower = 1e-10, upper = 10)$minimum
-# root0
-# root1 <- find_root_safe(function(c) dkl_beta(c) - 100, lower = 1e-10, upper = 10)
-# root,1
-# root2 <- find_root_safe(function(c) dkl_beta(c) - 1000, lower = 1e-10, upper = 10)
-# root2
-
-# y0 <- root1*X0 %*% beta + rnorm(n0, mean = 0, sd = sigma)
-# y <- X %*% beta + rnorm(n, mean = 0, sd = sigma)
+  labs(
+        title = bquote(
+          atop(
+            "No discrepancy",
+            paste(
+              c[sigma] == .(paste0("(", paste(round(c_cong, 2), collapse = ", "), ")")),
+              ", ",
+              epsilon == .(paste0("(", paste(eps_cong, collapse = ", "), ")"))
+            )
+          )
+        ),
+        subtitle = parse(text = 
+          paste0(
+            "hat(delta)==\"(", paste(round(delta_cong, 2), collapse = ", "), ")\""
+          )),
+        x = "", 
+        y = "", 
+        fill = "Data") +
+  scale_fill_manual(values = viridis::viridis(length(n0) + 1),
+                    breaks = c(paste0("y0_", 1:length(n0)), "y"),
+                    labels = c(paste0("y0_", 1:length(n0)), "y"))
 
 
+c_sm_cong <- sapply(eps_sm_cong, function(eps) optimize(function(c) abs(dkl_sigma(c) - eps), lower = 1, upper = 10)$minimum)
+data_sm_cong <- gen_y_sigma(c_sm_cong)
+delta_sm_cong <- lapply(1:100, function(i) {
+  data_sm_cong <- gen_y_sigma(c_sm_cong)
+  hat_beta0_sm_cong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_sm_cong$y[data_sm_cong$data == paste0("y0_", k)])
+  hat_beta_sm_cong <- solve(t(X) %*% X) %*% t(X) %*% data_sm_cong$y[data_sm_cong$data == "y"]
+  hat_s02_sm_cong <- 
+    sapply(1:length(n0), function(k) 
+      sum((data_sm_cong$y[data_sm_cong$data == paste0("y0_", k)] - X0[[k]] %*% hat_beta0_sm_cong[,k])^2) / n0[k])
+  hat_s2_sm_cong <- sum((data_sm_cong$y[data_sm_cong$data == "y"] - X %*% hat_beta_sm_cong)^2) / n
+  sapply(1:length(n0), function(k) abs(hat_s02_sm_cong[k] - hat_s2_sm_cong))
+}) %>% do.call(rbind, .) %>% colMeans()
+
+plot_sm_cong <- ggplot(data_sm_cong, aes(x = y, fill = data)) +
+  geom_density(alpha = 0.5) +
+  theme_minimal() +
+  labs(
+  title = bquote(
+    atop(
+      "Small discrepancy",
+      paste(
+        c[sigma] == .(paste0("(", paste(round(c_sm_cong, 2), collapse = ", "), ")")),
+        ", ",
+        epsilon == .(paste0("(", paste(eps_sm_cong, collapse = ", "), ")"))
+      )
+    )
+  ),
+  subtitle = parse(text = 
+    paste0(
+      "hat(delta)==\"(", paste(round(delta_sm_cong, 2), collapse = ", "), ")\""
+    )),
+  x = "",
+  y = "",
+  fill = "Data"
+) +
+  scale_fill_manual(values = viridis::viridis(length(n0) + 1),
+                    breaks = c(paste0("y0_", 1:length(n0)), "y"),
+                    labels = c(paste0("y0_", 1:length(n0)), "y"))
+
+
+c_incong <- sapply(eps_incong, function(eps) optimize(function(c) abs(dkl_sigma(c) - eps), lower = 1, upper = 10)$minimum)
+data_incong <- gen_y_sigma(c_incong)
+delta_incong <- lapply(1:100, function(i) {
+  data_incong <- gen_y_sigma(c_incong)
+  hat_beta0_incong <- sapply(1:length(n0), function(k) solve(t(X0[[k]]) %*% X0[[k]]) %*% t(X0[[k]]) %*% data_incong$y[data_incong$data == paste0("y0_", k)])
+  hat_beta_incong <- solve(t(X) %*% X) %*% t(X) %*% data_incong$y[data_incong$data == "y"]
+  hat_s02_incong <- 
+    sapply(1:length(n0), function(k) 
+      sum((data_incong$y[data_incong$data == paste0("y0_", k)] - X0[[k]] %*% hat_beta0_incong[,k])^2) / n0[k])
+  hat_s2_incong <- sum((data_incong$y[data_incong$data == "y"] - X %*% hat_beta_incong)^2) / n
+  sapply(1:length(n0), function(k) abs(hat_s02_incong[k] - hat_s2_incong))
+}) %>% do.call(rbind, .) %>% colMeans()
+
+plot_incong <- ggplot(data_incong, aes(x = y, fill = data)) +
+  geom_density(alpha = 0.5) +
+  theme_minimal() +
+  labs(
+    title = bquote(
+      atop(
+        "Large discrepancy",
+        paste(
+          c[sigma] == .(paste0("(", paste(round(c_incong, 2), collapse = ", "), ")")),
+          ", ",
+          epsilon == .(paste0("(", paste(eps_incong, collapse = ", "), ")"))
+        )
+      )
+    ),
+    subtitle = parse(text = 
+      paste0(
+        "hat(delta)==\"(", paste(round(delta_incong, 2), collapse = ", "), ")\""
+      )),
+    x = "",
+    y = "",
+    fill = "Data"
+  ) +
+  scale_fill_manual(values = viridis::viridis(length(n0) + 1),
+                    breaks = c(paste0("y0_", 1:length(n0)), "y"),
+                    labels = c(paste0("y0_", 1:length(n0)), "y"))
+
+plot_var_sigma <- plot_cong + plot_sm_cong + plot_incong + plot_layout(guides = "collect") &
+  theme(legend.position = "bottom")
+ggsave(plot_var_sigma, filename = "plots/var_sigma_check.png", width = 12, height = 4)
+
+plot_all <- plot_var_beta / plot_var_sigma + plot_layout(guides = "collect") &
+  theme(legend.position = "bottom")
